@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Option Bid/Ask Calculator (API-Connected)</title>
+  <style>
+    :root { --w: 900px; }
+    body { font-family: Arial, sans-serif; background:#f6f7fb; margin:0; padding:24px; display:flex; justify-content:center; }
+    .wrap { width:100%; max-width: var(--w); }
+    h1 { margin: 0 0 12px; font-size: 24px; }
+    .card { background:#fff; border-radius:14px; box-shadow:0 8px 24px rgba(0,0,0,0.08); padding:18px; margin-bottom:16px; }
+    label { font-weight: 600; display:block; margin-top:10px; }
+    input, select { width:100%; padding:10px; border:1px solid #d9dbe3; border-radius:8px; margin-top:6px; }
+    .row { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+    .btn { display:inline-block; width:100%; background:#0a66ff; color:#fff; border:none; border-radius:10px; padding:12px; font-weight:700; cursor:pointer; margin-top:16px; }
+    .btn:hover { background:#084fcc; }
+    .muted { color:#586174; font-size:12px; }
+    .outputs p { margin:6px 0; }
+    .grid-3 { display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; }
+    .note { background:#f0f4ff; border:1px solid #d6e1ff; padding:10px; border-radius:10px; font-size:13px; }
+    code { background:#f3f4f6; padding:2px 6px; border-radius:6px; }
+    .inline { display:flex; gap:10px; align-items:center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Stock Option Bid/Ask Calculator</h1>
+      <div class="note">
+        <strong>How it works:</strong> Enter a stock symbol, strike, expiration and option type. Click “Fetch from API” to pull the
+        <em>current/delayed stock price</em> and the option <em>bid/ask</em> via the <strong>Finnhub</strong> API (free key available). You can
+        also override the stock price and option price manually.
+      </div>
+      <div class="row">
+        <div>
+          <label>Data Provider</label>
+          <select id="provider">
+            <option value="finnhub" selected>Finnhub (Free Key)</option>
+          </select>
+          <span class="muted">Add your API key below. See README for instructions.</span>
+        </div>
+        <div>
+          <label>API Key</label>
+          <input id="apiKey" placeholder="Enter your Finnhub API key" />
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Inputs</h2>
+      <div class="row">
+        <div>
+          <label>Stock Symbol</label>
+          <input id="symbol" placeholder="e.g., AAPL" />
+        </div>
+        <div>
+          <label>Option Type</label>
+          <select id="optionType">
+            <option value="call">Call</option>
+            <option value="put">Put</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>Strike Price</label>
+          <input id="strike" type="number" step="0.01" placeholder="e.g., 200" />
+        </div>
+        <div>
+          <label>Expiration Date</label>
+          <input id="expiration" type="date" />
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>Manual Stock Price (optional)</label>
+          <input id="manualStock" type="number" step="0.01" placeholder="Override API price" />
+        </div>
+        <div>
+          <label>Manual Option Price (optional)</label>
+          <input id="manualOption" type="number" step="0.01" placeholder="e.g., 3.25" />
+        </div>
+      </div>
+
+      <button class="btn" id="fetchBtn">Fetch from API</button>
+      <div class="muted">We’ll use your manual values when provided; otherwise we'll use API data.</div>
+    </div>
+
+    <div class="card">
+      <h2>Outputs</h2>
+      <div class="grid-3 outputs">
+        <div class="card" style="padding:12px;">
+          <p><strong>Stock Price</strong></p>
+          <p id="outStock">—</p>
+          <p class="muted" id="outStockSrc">source: —</p>
+        </div>
+        <div class="card" style="padding:12px;">
+          <p><strong>Option Bid</strong></p>
+          <p id="outBid">—</p>
+          <p class="muted" id="outBidNote">—</p>
+        </div>
+        <div class="card" style="padding:12px;">
+          <p><strong>Option Ask</strong></p>
+          <p id="outAsk">—</p>
+          <p class="muted" id="outAskNote">—</p>
+        </div>
+      </div>
+      <div class="note" style="margin-top:12px;">
+        If bid/ask is unavailable for the exact contract, we’ll tell you. Make sure your <strong>symbol</strong>, <strong>expiration</strong>,
+        <strong>strike</strong>, and <strong>type</strong> match a listed contract.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Debug / API Response (optional)</h2>
+      <div class="inline">
+        <label><input type="checkbox" id="showRaw" /> Show raw API data</label>
+      </div>
+      <pre id="rawBox" style="display:none; background:#0b1220; color:#e5e7eb; padding:12px; border-radius:10px; overflow:auto; max-height:260px;"></pre>
+    </div>
+
+    <div class="card">
+      <h2>Quick Start</h2>
+      <ol>
+        <li>Get a free API key at <a href="https://finnhub.io" target="_blank" rel="noreferrer">finnhub.io</a>.</li>
+        <li>Paste your key in the <em>API Key</em> box above.</li>
+        <li>Enter: Symbol, Option Type, Strike, Expiration (YYYY-MM-DD).</li>
+        <li>Click <strong>Fetch from API</strong>.</li>
+      </ol>
+      <p class="muted">This demo is client-side only. For production, consider routing API calls via your server.</p>
+    </div>
+  </div>
+
+<script>
+const el = id => document.getElementById(id);
+const fmt = n => (n===null || n===undefined || isNaN(n)) ? "—" : Number(n).toFixed(2);
+
+function ymd(dateStr){
+  if(!dateStr) return null;
+  try{
+    const d = new Date(dateStr);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth()+1).padStart(2,'0');
+    const da = String(d.getUTCDate()).padStart(2,'0');
+    return `${y}-${m}-${da}`;
+  }catch(e){ return null; }
+}
+
+async function fetchFinnhubQuote(symbol, token){
+  const url = `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(symbol)}&token=${encodeURIComponent(token)}`;
+  const r = await fetch(url);
+  if(!r.ok) throw new Error("Finnhub quote error: " + r.status);
+  const data = await r.json();
+  return { price: data.c, raw: data };
+}
+
+async function fetchFinnhubOptionChain(symbol, token){
+  const url = `https://finnhub.io/api/v1/stock/option-chain?symbol=${encodeURIComponent(symbol)}&token=${encodeURIComponent(token)}`;
+  const r = await fetch(url);
+  if(!r.ok) throw new Error("Finnhub option-chain error: " + r.status);
+  const data = await r.json();
+  return data;
+}
+
+function findContract(data, expYmd, type, strike){
+  if(!data || !data.data) return null;
+  const bucket = data.data.find(b => ymd(b.expirationDate) === expYmd);
+  if(!bucket) return null;
+  const list = (type === 'call') ? bucket.call : bucket.put;
+  if(!Array.isArray(list)) return null;
+  const s = Number(strike);
+  let exact = list.find(x => Number(x.strike) === s);
+  if(exact) return {match: 'exact', contract: exact};
+  let nearest = null, best = Number.POSITIVE_INFINITY;
+  for(const x of list){
+    const diff = Math.abs(Number(x.strike) - s);
+    if(diff < best){ best = diff; nearest = x; }
+  }
+  return nearest ? {match:'nearest', contract: nearest} : null;
+}
+
+el('showRaw').addEventListener('change', e=>{
+  el('rawBox').style.display = e.target.checked ? 'block' : 'none';
+});
+
+el('fetchBtn').addEventListener('click', async ()=>{
+  const provider = el('provider').value;
+  const token = el('apiKey').value.trim();
+  const symbol = el('symbol').value.trim().toUpperCase();
+  const type = el('optionType').value;
+  const strike = parseFloat(el('strike').value);
+  const exp = ymd(el('expiration').value);
+  const manualStock = parseFloat(el('manualStock').value);
+  const manualOption = parseFloat(el('manualOption').value);
+
+  el('outStock').textContent = '—';
+  el('outStockSrc').textContent = 'source: —';
+  el('outBid').textContent = '—';
+  el('outAsk').textContent = '—';
+  el('outBidNote').textContent = '—';
+  el('outAskNote').textContent = '—';
+  el('rawBox').textContent = '';
+
+  if(!symbol || !exp || isNaN(strike)){
+    alert('Please provide Symbol, Strike, and Expiration date.');
+    return;
+  }
+  if(!token){
+    alert('Please enter your API key.');
+    return;
+  }
+
+  try {
+    if(provider !== 'finnhub'){
+      throw new Error('Only Finnhub is implemented in this demo.');
+    }
+
+    let stockPrice = null, stockRaw=null;
+    if(!isNaN(manualStock)){
+      stockPrice = manualStock;
+      el('outStockSrc').textContent = 'source: manual override';
+    } else {
+      const q = await fetchFinnhubQuote(symbol, token);
+      stockPrice = q.price;
+      stockRaw = q.raw;
+      el('outStockSrc').textContent = 'source: Finnhub (delayed/real-time per plan)';
+    }
+    el('outStock').textContent = fmt(stockPrice);
+
+    const chain = await fetchFinnhubOptionChain(symbol, token);
+    const found = findContract(chain, exp, type, strike);
+
+    if(found && found.contract){
+      const c = found.contract;
+      el('outBid').textContent = fmt(c.bid);
+      el('outAsk').textContent = fmt(c.ask);
+      el('outBidNote').textContent = found.match === 'exact' ? 'exact match' : `nearest strike: ${c.strike}`;
+      el('outAskNote').textContent = found.match === 'exact' ? 'exact match' : `nearest strike: ${c.strike}`;
+    } else {
+      el('outBid').textContent = 'N/A';
+      el('outAsk').textContent = 'N/A';
+      el('outBidNote').textContent = 'No contract found for given strike/expiration';
+      el('outAskNote').textContent = '—';
+    }
+
+    if(!isNaN(manualOption)){
+      el('outBidNote').textContent += (el('outBidNote').textContent ? ' | ' : '') + `manual option price: ${fmt(manualOption)}`;
+    }
+
+    if(el('showRaw').checked){
+      el('rawBox').textContent = JSON.stringify({stockRaw, optionChain:chain}, null, 2);
+    }
+  } catch (err){
+    console.error(err);
+    alert(err.message);
+  }
+});
+</script>
+</body>
+</html>
